@@ -424,3 +424,18 @@ proteccion_patrimonial:
   clausulas: null
   metricas: proteccion_patrimonial
   tarifa: proteccion_patrimonial
+
+a_medida:
+  nombre: Servicio a medida (fuera de la cartera)
+  materia: General
+  entidad: censusconsultores
+  contexto: >
+    Propuesta para un servicio puntual que no está en la cartera; el contenido (antecedentes, objetivo,
+    alcance, honorarios) lo define el usuario. No se agregan actividades que no haya pedido.
+  base_legal: []
+  area: General
+  propuesta: a_medida.yaml
+  clausulas: null
+  metricas: null
+  tarifa: a_medida
+

@@ -1,0 +1,23 @@
+# Propuesta A MEDIDA: servicios que no están en la cartera (p. ej. revisión puntual de diferencias con un
+# proveedor). Todo el contenido viene de lo que indica el usuario, en un YAML pasado con --variables:
+#   portada, referencia, antecedentes (lista), objetivo (texto o lista), alcance (lista),
+#   honorarios: [{servicio, honorario, forma_pago}]  (honorario: "Honorario fijo:\nUSD $x + IVA."),
+#   notas_extra (lista, opcional). La nota de gastos se agrega sola.
+# Regla: no agregar actividades, entregables ni compromisos que el usuario no haya pedido.
+portada: "{{ v.portada | default('[COMPLETAR: título del servicio]') }}"
+variables:
+  portada: {descripcion: "Título del servicio para la portada", requerido: true, ejemplo: "Revisión de diferencias con el proveedor X"}
+  referencia: {descripcion: "Texto de la carta tras 'relacionados con los servicios de'", requerido: true, ejemplo: "la revisión de las diferencias con el proveedor X"}
+  antecedentes: {descripcion: "Párrafos de antecedentes (lista)", requerido: true, ejemplo: ["..."]}
+  objetivo: {descripcion: "Objetivo (texto o lista)", requerido: true, ejemplo: "..."}
+  alcance: {descripcion: "Actividades (lista)", requerido: true, ejemplo: ["..."]}
+  honorarios: {descripcion: "Filas [{servicio, honorario, forma_pago}]", requerido: true, ejemplo: [{servicio: "...", honorario: "Honorario fijo:\nUSD $1.000,00 + IVA.", forma_pago: "50 % a la aceptación de la propuesta; y, Saldo a la entrega del informe."}]}
+referencia: "{{ v.referencia | default('[COMPLETAR: referencia]') }}"
+asunto: "{{ v.referencia | default('[COMPLETAR: referencia]') }}"
+antecedentes: ["[COMPLETAR: antecedentes]"]
+objetivo: "[COMPLETAR: objetivo]"
+alcance:
+  - items: ["[COMPLETAR: alcance]"]
+honorarios:
+  filas:
+    - {servicio: "[COMPLETAR: servicio]", honorario: "[COMPLETAR: honorario]", forma_pago: "[COMPLETAR: forma de pago]"}

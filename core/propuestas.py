@@ -201,6 +201,9 @@ def armar_propuesta(servicio_id: str, cliente: dict, variables: dict | None = No
     por_confirmar: list[tuple[str, str]] = []
     honorarios = [{k: r(f.get(k)) for k in ("servicio", "honorario", "forma_pago")}
                   for f in (p.get("honorarios") or {}).get("filas", []) if activo(f, v)]
+    if v0.get("honorarios"):                          # filas dadas por el usuario (propuesta a medida)
+        honorarios = [{k: str(h.get(k) or "") for k in ("servicio", "honorario", "forma_pago")}
+                      for h in v0["honorarios"]]
     notas = notas_de(p, ctx, v, por_confirmar)
     referencias = [r(p.get("referencia") or p.get("asunto"))]
 
@@ -225,6 +228,7 @@ def armar_propuesta(servicio_id: str, cliente: dict, variables: dict | None = No
 
     titulos = [r(p["portada"]), srv["nombre"]] + [kb.servicio(sid)["nombre"] for sid in adicionales]
     notas.insert(0, nota_gastos([servicio_id, *adicionales], titulos))
+    notas += _lista(v0.get("notas_extra"))
 
     objetivos = ([str(x) for x in _lista(v0["objetivo"])] if v0.get("objetivo") else
                  [r(x) for x in _lista(p.get("objetivo"))])
@@ -233,7 +237,7 @@ def armar_propuesta(servicio_id: str, cliente: dict, variables: dict | None = No
     por_confirmar = [(c, t) for c, t in por_confirmar if not (t in vistos or vistos.add(t))]
     arm = PropuestaArmada(
         servicio_id=servicio_id,
-        portada=r(p["portada"]).upper(),
+        portada=(str(v0["portada"]) if v0.get("portada") else r(p["portada"])).upper(),
         tratamiento=str(v0.get("tratamiento") or "Señores"),
         destinatario=cliente.get("razon_social", "[COMPLETAR: cliente]"),
         ciudad=cliente["ciudad"],
@@ -504,38 +508,59 @@ def _partir_forma_pago(texto: str) -> list[str]:
     return partes or [texto]
 
 
+def _alinear_izquierda(celda):
+    for par in celda.text_frame.paragraphs:
+        par._p.get_or_add_pPr().set("algn", "l")
+
+
 def _honorarios_varios(slide, arm):
-    """Lámina de honorarios con varios servicios y/o exclusiones: filas como las de la plantilla
-    (servicio justificado, honorario centrado, forma de pago en viñetas) y cuadro de exclusiones."""
+    """Lámina de honorarios con el formato aprobado (propuesta DIM.HOLDING, nov-2026): tabla Arial 14
+    con columnas alineadas a la izquierda, rótulos «Honorario fijo:» / «Honorario variable:» en negrita
+    (líneas separadas con \\n), forma de pago en viñetas; debajo, las notas en Arial 14 justificadas con
+    una línea en blanco entre párrafos; sin el texto «Creemos que el alcance…»."""
     marco = next(sh for sh in slide.shapes if sh.has_table)
     tabla = marco.table
     fila_modelo = tabla._tbl.tr_lst[1]
     for tr in tabla._tbl.tr_lst[1:]:
         tabla._tbl.remove(tr)
     anchos = [c.width / EMU_PT for c in tabla.columns]
-    filas = [(h["servicio"], h["honorario"], _partir_forma_pago(h["forma_pago"])) for h in arm.honorarios]
+
+    def lineas_honorario(texto):
+        return [re.sub(r"^(Honorario (fijo|variable|de éxito)\s*:)", r"**\1**", x.strip(), flags=re.I)
+                for x in str(texto).split("\n") if x.strip()]
+
+    filas = [([x for x in str(h["servicio"]).split("\n") if x.strip()], lineas_honorario(h["honorario"]),
+              _partir_forma_pago(h["forma_pago"])) for h in arm.honorarios]
     notas = _forma(slide, F["hon_exclusiones"])
     cierre = _forma(slide, F["hon_notas"])
+    cierre._element.getparent().remove(cierre._element)
     texto_notas = arm.notas
+    ancho_notas = notas.width / EMU_PT - 14
+
+    def alto_fila(fila, tam):
+        a, b, c = fila
+        return (max(sum(_lineas(x.replace("**", ""), anchos[0] - 14, tam) for x in a),
+                    sum(_lineas(x.replace("**", ""), anchos[1] - 14, tam) for x in b),
+                    sum(_lineas(x, anchos[2] - 48, tam) for x in c)) * tam * 1.2 + 8)
 
     def alto(tam):
-        filas_alto = sum(max(_lineas(a, anchos[0] - 14, tam), _lineas(b, anchos[1] - 14, tam),
-                             sum(_lineas(x, anchos[2] - 48, tam) for x in c)) * tam * 1.2 + 8 for a, b, c in filas)
-        n_alto = sum(_lineas(n, notas.width / EMU_PT - 14, min(tam, 12)) for n in texto_notas) * min(tam, 12) * 1.2
-        return tabla.rows[0].height / EMU_PT + filas_alto + n_alto + 30 + 40
+        n_alto = (sum(_lineas(n, ancho_notas, tam) for n in texto_notas) + max(len(texto_notas) - 1, 0)) * tam * 1.2
+        return tabla.rows[0].height / EMU_PT + sum(alto_fila(f, tam) for f in filas) + n_alto + 20
 
     tam = 14
     disponible = (PIE - marco.top) / EMU_PT - 10
     while tam > 10 and alto(tam) > disponible:
         tam -= 1
+    t = None if tam == 14 else tam
     total = tabla.rows[0].height
-    for servicio, honorario, pagos in filas:
+    for fila_datos in filas:
+        servicio, honorario, pagos = fila_datos
         tr = copy.deepcopy(fila_modelo)
         tabla._tbl.append(tr)
         fila = tabla.rows[len(tabla.rows) - 1]
         celdas = fila.cells
-        _escribir(celdas[0], [servicio], tamano=None if tam == 14 else tam)
-        _escribir(celdas[1], [honorario], tamano=None if tam == 14 else tam)
+        _escribir(celdas[0], servicio, tamano=t)
+        _escribir(celdas[1], honorario, tamano=t)
         modelo_pago = next(p for p in celdas[2].text_frame.paragraphs if p.runs)
         p_xml, r_xml = copy.deepcopy(modelo_pago._p), copy.deepcopy(modelo_pago.runs[0]._r)
         if len(pagos) == 1:                                  # una sola condición: sin viñeta
@@ -546,23 +571,30 @@ def _honorarios_varios(slide, arm):
                     ppr.remove(hijo)
             from lxml import etree
             ppr.insert(3, etree.Element(f"{NS_A}buNone"))
-        _escribir(celdas[2], pagos, p_xml, r_xml, tamano=None if tam == 14 else tam)
-        n = max(_lineas(servicio, anchos[0] - 14, tam), _lineas(honorario, anchos[1] - 14, tam),
-                sum(_lineas(x, anchos[2] - 48, tam) for x in pagos))
-        fila.height = int((n * tam * 1.2 + 8) * EMU_PT)
+        _escribir(celdas[2], pagos, p_xml, r_xml, tamano=t)
+        for celda in celdas:
+            _alinear_izquierda(celda)
+        fila.height = int(alto_fila(fila_datos, tam) * EMU_PT)
         total += fila.height
     marco.height = total
-    y = marco.top + total + 150000
+    for latin in marco._element.iter(f"{NS_A}latin"):         # la plantilla trae "Arial " (con espacio)
+        if latin.get("typeface", "").strip() == "Arial":
+            latin.set("typeface", "Arial")
     if texto_notas:
-        r0 = notas.text_frame.paragraphs[0].runs[0]._r
-        _escribir(notas, texto_notas, copy.deepcopy(notas.text_frame.paragraphs[0]._p), copy.deepcopy(r0),
-                  tamano=None if tam >= 12 else tam)
-        notas.top = y
-        y += int((sum(_lineas(n, notas.width / EMU_PT - 14, min(tam, 12)) for n in texto_notas) * min(tam, 12) * 1.2 + 10) * EMU_PT)
+        par0 = notas.text_frame.paragraphs[0]
+        p_xml = copy.deepcopy(par0._p)
+        p_xml.find(f"{NS_A}pPr").set("algn", "just")
+        parrafos = []
+        for i, n in enumerate(texto_notas):
+            parrafos += ([""] if i else []) + [n]
+        _escribir(notas, parrafos, p_xml, copy.deepcopy(par0.runs[0]._r), tamano=tam)
+        notas.top = marco.top + total + 150000
     else:
         notas._element.getparent().remove(notas._element)
-    cierre.top = max(y - 2 * 12 * EMU_PT, marco.top + total)     # el cuadro empieza con dos líneas vacías
 
+
+CORRECCIONES_CARTA = {"en optimas condiciones": "en óptimas condiciones",
+                      "Agradecemos nuestro interés": "Agradecemos vuestro interés"}
 
 PIE = 6302352                      # borde superior de la franja inferior de la plantilla (EMU)
 
@@ -592,6 +624,10 @@ def escribir_pptx(arm: PropuestaArmada, salida: Path) -> Path:
                 run.font.color.rgb = RGBColor.from_string(ORO)
     for par in _forma(s[S_INTRO], F["carta"]).text_frame.paragraphs:
         _reemplazar_marcadores(par, {"servicio": arm.referencia.rstrip(".") + "."})
+        for run in par.runs:                   # correcciones de la carta aprobadas (propuesta DIM.HOLDING)
+            for mal, bien in CORRECCIONES_CARTA.items():
+                if mal in run.text:
+                    run.text = run.text.replace(mal, bien)
 
     # 4. Antecedentes (+ secciones extra y continuaciones), Arial 15 de la plantilla
     cuerpo = _forma(s[S_ANTEC], F["antec_cuerpo"])
@@ -739,6 +775,7 @@ def generar_propuesta(servicio_id: str, cliente: dict, variables: dict | None = 
     nombre = re.sub(r"[^\w\s.-]", "", cliente.get("razon_social", "CLIENTE")).strip()
     carpeta = Path(carpeta_salida) if carpeta_salida else kb.RAIZ / "salidas"
     srv = kb.servicio(servicio_id)
-    titulo = (srv.get("nombre_corto") or srv["nombre"])[:60].replace("/", "-").strip()
+    titulo = (str((variables or {}).get("portada") or arm.portada) if servicio_id == "a_medida" else
+              (srv.get("nombre_corto") or srv["nombre"]))[:60].replace("/", "-").strip()
     arm.archivo = escribir_pptx(arm, carpeta / f"Propuesta {titulo} - {nombre}.pptx")
     return arm
