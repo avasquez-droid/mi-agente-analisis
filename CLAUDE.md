@@ -43,6 +43,8 @@ python -m pytest tests -q
 - Todo valor de métricas y tarifario marcado `# PROV` es **provisional**: dilo al presentar cifras.
   Los marcados `# CENSUS` vienen de la hoja Criterios de la base comercial (criterio vigente del área).
 - No sugieras un servicio que el cliente ya tiene Activo o En gestión comercial en la base.
+- **Propuestas: formato estricto.** Siempre con la plantilla `plantillas/census/propuesta_base.pptx` tal cual.
+  Si piden "usa esta propuesta como base", toma solo su texto; nunca su formato. Ver `skills/elaborar-propuesta`.
 - **Datos del cliente en tiempo real**: al pedir una propuesta, contrato o acuerdo de confidencialidad, usa
   `--ruc <ruc o nombre>` para traer de la Superintendencia de Compañías la razón social, RUC, domicilio
   (provincia, ciudad, dirección), correos y el representante legal vigente (administradores actuales).

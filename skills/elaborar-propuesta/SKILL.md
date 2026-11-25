@@ -32,6 +32,10 @@ description: Elabora la propuesta de servicios profesionales en PowerPoint con l
 8. Entregar el .pptx de `salidas/`, los pendientes y las notas que no se incluyeron.
 
 ## Reglas
+- **Formato estricto (regla de la usuaria):** la plantilla `plantillas/census/propuesta_base.pptx` se usa
+  tal cual, siempre. Si alguien pide "usa esta propuesta como base" (de otro cliente o un archivo adjunto),
+  de esa propuesta se toma **solo el texto** (antecedentes, objetivo, alcance, honorarios, notas) y se
+  genera con la plantilla; nunca se copia su formato (fuentes, tamaños, colores, láminas, diseño).
 - Plantilla: `plantillas/census/propuesta_base.pptx` = PLANTILLA DE PROPUESTAS 2026. El formato es
   el de la plantilla al 100 % (texto, colores, fuente, tamaño): solo se reemplazan sus marcadores
   `<<...>>`. Nunca edites el PPTX a mano ni cambies textos fijos (carta, cierre, equipo).
