@@ -144,5 +144,32 @@ def leer_hilo(id_hilo: str, svc=None) -> dict:
     return {"id_hilo": id_hilo, "mensajes": [resumen_mensaje(m, con_cuerpo=True) for m in t.get("messages", [])]}
 
 
-def consulta_propuestas_en_copia(dias: int = 30, palabras: str = "propuesta OR propuestas") -> str:
-    return f"cc:me ({palabras}) newer_than:{max(1, int(dias))}d -in:sent"
+def consulta_propuestas_en_copia(dias: int = 30) -> str:
+    """Hilos con «propuesta» en el ASUNTO donde el buzón está en copia (no basta con mencionarla en el texto)."""
+    return f"cc:me subject:(propuesta OR propuestas) newer_than:{max(1, int(dias))}d -in:sent"
+
+
+def _fecha(valor: str | None):
+    from email.utils import parsedate_to_datetime
+    try:
+        return parsedate_to_datetime(valor) if valor else None
+    except (TypeError, ValueError):
+        return None
+
+
+def propuestas_nuevas(dias: int = 30, maximo: int = 30, svc=None) -> list[dict]:
+    """Propuestas NUEVAS: hilos con «propuesta» en el asunto, con el buzón en copia, cuyo PRIMER mensaje se
+    envió dentro del periodo (no hilos antiguos que solo recibieron una respuesta reciente), más recientes
+    primero. `respondida` indica si alguien de fuera de Census escribió después del envío."""
+    from datetime import datetime, timedelta, timezone
+    desde = datetime.now(timezone.utc) - timedelta(days=max(1, int(dias)))
+    salida = []
+    for h in buscar(consulta_propuestas_en_copia(dias), maximo, svc):
+        inicio = _fecha(h["fecha"])
+        if inicio is None or inicio < desde:
+            continue
+        dominio = (re.search(r"@([\w.-]+)", h.get("enviado_por") or "") or [None, ""])[1].lower()
+        ultimo = (re.search(r"@([\w.-]+)", h.get("ultimo_de") or "") or [None, ""])[1].lower()
+        h["respondida"] = h["mensajes"] > 1 and bool(ultimo) and ultimo != dominio
+        salida.append(h)
+    return sorted(salida, key=lambda h: _fecha(h["fecha"]), reverse=True)

@@ -327,7 +327,7 @@ def test_gmail_solo_lectura_y_resumen():
     assert gmail.ALCANCE == ["https://www.googleapis.com/auth/gmail.readonly"]
     svc = _GmailFalso()
     hilos = gmail.buscar(gmail.consulta_propuestas_en_copia(15), 10, svc)
-    assert svc.q.startswith("cc:me (propuesta OR propuestas) newer_than:15d")
+    assert svc.q.startswith("cc:me subject:(propuesta OR propuestas) newer_than:15d")
     h = hilos[0]
     assert h["asunto"] == "Propuesta X" and h["enviado_por"] == "pmora@census.ec"
     assert h["mensajes"] == 2 and h["ultimo_de"] == "cliente@x.com"
@@ -336,6 +336,16 @@ def test_gmail_solo_lectura_y_resumen():
     assert m1["cuerpo"] == "Honorario USD 1.000 + IVA" and m1["adjuntos"][0]["nombre"] == "propuesta.pdf"
     assert m2["cuerpo"] == "Aceptamos la propuesta"
     assert gmail.cuenta(svc) == "buzon@census.ec"
+    # propuestas nuevas: el hilo empezó dentro del periodo y el cliente respondió
+    from email.utils import format_datetime
+    from datetime import datetime, timedelta, timezone
+    for m in svc.hilos["h1"]["messages"]:
+        for c in m["payload"]["headers"]:
+            if c["name"] == "Date":
+                c["value"] = format_datetime(datetime.now(timezone.utc) - timedelta(days=3))
+    nuevas = gmail.propuestas_nuevas(30, 10, svc)
+    assert len(nuevas) == 1 and nuevas[0]["respondida"] is True
+    assert gmail.propuestas_nuevas(2, 10, svc) == []       # empezó hace 3 días: fuera de un periodo de 2
 
 
 def test_gmail_sin_token(tmp_path, monkeypatch):

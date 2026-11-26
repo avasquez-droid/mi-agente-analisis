@@ -66,19 +66,20 @@ def gmail_leer_hilo(id_hilo: str) -> dict:
 
 @servidor.tool()
 def gmail_propuestas_en_copia(dias: int = 30, maximo: int = 30) -> dict:
-    """Propuestas de otras áreas en las que el buzón está en copia (asunto o texto con "propuesta").
+    """Propuestas NUEVAS de otras áreas en las que el buzón está en copia: «propuesta» en el asunto y el
+    primer correo del hilo enviado dentro del periodo (no hilos viejos con una respuesta reciente).
 
     Args:
-        dias: antigüedad máxima en días.
-        maximo: hilos a devolver (1 a 50).
+        dias: periodo en días (por defecto 30).
+        maximo: hilos a revisar (1 a 50).
 
     Returns:
-        estado "ok", la `consulta` usada e `hilos` (como gmail_buscar). Para ver cliente, servicio y
-        honorario, leer cada hilo con gmail_leer_hilo. Indicar si el cliente respondió (mensajes > 1 y
-        el último no es de Census).
+        estado "ok", la `consulta` usada e `hilos` (más recientes primero) con asunto, enviado_por, fecha,
+        número de mensajes y `respondida` (alguien de fuera del dominio del remitente escribió después).
+        Para cliente, servicio y honorario leer cada hilo con gmail_leer_hilo.
     """
-    q = gmail.consulta_propuestas_en_copia(dias)
-    return _seguro(lambda: {"estado": "ok", "consulta": q, "hilos": gmail.buscar(q, maximo)})
+    return _seguro(lambda: {"estado": "ok", "consulta": gmail.consulta_propuestas_en_copia(dias),
+                            "hilos": gmail.propuestas_nuevas(dias, maximo)})
 
 
 if __name__ == "__main__":

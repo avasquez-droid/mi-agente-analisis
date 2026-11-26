@@ -34,7 +34,16 @@ correo electrónico». Debe mostrar: `Listo: token de <correo> guardado en priva
 El archivo `gmail_token.json` es una credencial: cópielo al servidor (p. ej. `/etc/census/gmail_token.json`,
 permisos 600) por un canal privado y bórrelo del computador. Nunca al repositorio, al chat ni al correo.
 
-## 3. Arrancar en el servidor
+## 3A. Sin servidor: conector local en la app de escritorio de Claude (recomendado para empezar)
+No requiere servidor ni aprobación del Owner. Funciona mientras la app de escritorio esté abierta en ese PC
+(y en tareas vinculadas a ese computador).
+1. Deje el token en `Documentos\census-credenciales\gmail_token.json` (donde lo creó el paso 2).
+2. Doble clic en `adapters\mcp\instalar_gmail.bat`: instala dependencias, comprueba el buzón y registra
+   `gmail-census` en Claude.
+3. Cierre Claude por completo (bandeja → Salir) y ábralo. En Ajustes → Desarrollador debe aparecer `gmail-census`.
+4. Pruebe: «¿Qué propuestas nuevas me copiaron en los últimos 30 días?»
+
+## 3B. Con servidor (para usarlo desde la web, el móvil o tareas en la nube)
 ```bash
 pip install -r adapters/mcp/requirements.txt -r adapters/mcp/requirements-gmail.txt
 python adapters/mcp/servidor_remoto.py --nuevo-token          # TOKEN_GMAIL (distinto del de Supercías)
