@@ -1,5 +1,7 @@
 # Conector local de Supercías para la app de escritorio de Claude
 
+> ¿Necesita leer otro buzón de Gmail (solo lectura)? Ver `CONECTOR_GMAIL.md`.
+>
 > ¿Prefiere un conector en un servidor de Census, usable desde web, móvil y tareas en la nube? Ver `CONECTOR_REMOTO.md`.
 
 Permite que Claude consulte la Superintendencia de Compañías **desde su PC**, sin abrir una terminal:

@@ -273,3 +273,89 @@ def test_nota_gastos_obligatoria():
     for titulo in ("ESTRUCTURACIÓN DEL NEGOCIO", "Planificación Patrimonial", "ISD diferenciado", "Pago indebido de ISD"):
         assert plan in nota_gastos(["otro"], [titulo])
     assert plan not in nota_gastos(["devolucion_iva"], ["Devolución de IVA"])
+
+
+# ----------------------------------------------------------------- Gmail (solo lectura)
+def _b64(texto):
+    import base64
+    return base64.urlsafe_b64encode(texto.encode()).decode().rstrip("=")
+
+
+class _GmailFalso:
+    """Imita la API de Gmail con dos hilos."""
+    def __init__(self):
+        cab = lambda de, asunto: [{"name": "From", "value": de}, {"name": "Subject", "value": asunto},
+                                  {"name": "Cc", "value": "yo@census.ec"}, {"name": "Date", "value": "Mon, 23 Nov 2026"}]
+        self.hilos = {
+            "h1": {"messages": [
+                {"id": "m1", "snippet": "Adjunto propuesta", "payload": {"headers": cab("pmora@census.ec", "Propuesta X"),
+                 "mimeType": "multipart/mixed", "parts": [
+                     {"mimeType": "text/plain", "body": {"data": _b64("Honorario USD 1.000 + IVA")}},
+                     {"mimeType": "application/pdf", "filename": "propuesta.pdf", "body": {"size": 1200}}]}},
+                {"id": "m2", "snippet": "Aceptamos", "payload": {"headers": cab("cliente@x.com", "RE: Propuesta X"),
+                 "mimeType": "text/html", "body": {"data": _b64("<p>Aceptamos&nbsp;la propuesta</p>")}}}]},
+        }
+        self.q = None
+
+    def users(self):
+        return self
+
+    def threads(self):
+        return self
+
+    def getProfile(self, userId):
+        return _Ejecutar({"emailAddress": "buzon@census.ec"})
+
+    def list(self, userId, q, maxResults):
+        self.q = q
+        return _Ejecutar({"threads": [{"id": "h1"}]})
+
+    def get(self, userId, id, **_):
+        return _Ejecutar(self.hilos[id])
+
+
+class _Ejecutar:
+    def __init__(self, r):
+        self.r = r
+
+    def execute(self):
+        return self.r
+
+
+def test_gmail_solo_lectura_y_resumen():
+    from core import gmail
+    assert gmail.ALCANCE == ["https://www.googleapis.com/auth/gmail.readonly"]
+    svc = _GmailFalso()
+    hilos = gmail.buscar(gmail.consulta_propuestas_en_copia(15), 10, svc)
+    assert svc.q.startswith("cc:me (propuesta OR propuestas) newer_than:15d")
+    h = hilos[0]
+    assert h["asunto"] == "Propuesta X" and h["enviado_por"] == "pmora@census.ec"
+    assert h["mensajes"] == 2 and h["ultimo_de"] == "cliente@x.com"
+    hilo = gmail.leer_hilo("h1", svc)
+    m1, m2 = hilo["mensajes"]
+    assert m1["cuerpo"] == "Honorario USD 1.000 + IVA" and m1["adjuntos"][0]["nombre"] == "propuesta.pdf"
+    assert m2["cuerpo"] == "Aceptamos la propuesta"
+    assert gmail.cuenta(svc) == "buzon@census.ec"
+
+
+def test_gmail_sin_token(tmp_path, monkeypatch):
+    from core import gmail
+    monkeypatch.setenv("GMAIL_TOKEN_FILE", str(tmp_path / "no_existe.json"))
+    pytest.importorskip("googleapiclient")
+    with pytest.raises(gmail.GmailError):
+        gmail.servicio()
+
+
+def test_conector_gmail_remoto_rutas():
+    pytest.importorskip("mcp")
+    from importlib.metadata import version
+    if int(version("mcp").split(".")[0]) >= 2:
+        pytest.skip("el conector remoto usa el SDK mcp 1.x (adapters/mcp/requirements.txt)")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "adapters" / "mcp"))
+    from starlette.testclient import TestClient
+    from servidor_remoto import crear_app
+    from gmail_server import servidor
+    token = "x" * 40
+    with TestClient(crear_app(token, None, servidor)) as c:
+        assert c.get("/salud").text == "ok"
+        assert c.get("/mcp/otro").status_code == 404

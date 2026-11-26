@@ -10,3 +10,7 @@ salidas/*
 # Material real de clientes (informes, contratos): nunca al repositorio
 privado/
 *.rar
+
+# Credenciales de conectores: nunca al repositorio
+client_secret*.json
+*gmail_token*.json

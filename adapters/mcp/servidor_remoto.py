@@ -29,15 +29,17 @@ sys.path[:0] = [str(RAIZ), str(RAIZ / "adapters" / "mcp")]
 log = logging.getLogger("supercias-remoto")
 
 
-def crear_app(token: str, dominio: str | None = None):
-    """Aplicación ASGI: MCP en /mcp/<token> y /salud para verificar que el servidor está arriba."""
+def crear_app(token: str, dominio: str | None = None, servidor=None):
+    """Aplicación ASGI: MCP en /mcp/<token> y /salud para verificar que el servidor está arriba.
+    `servidor`: el servidor MCP a publicar (por defecto, el de Supercías)."""
     if len(token) < 32:
-        raise SystemExit("SUPERCIAS_TOKEN debe tener al menos 32 caracteres (use --nuevo-token).")
+        raise SystemExit("El token del conector debe tener al menos 32 caracteres (use --nuevo-token).")
     from mcp.server.transport_security import TransportSecuritySettings
     from starlette.responses import PlainTextResponse
     from starlette.routing import Route
 
-    from supercias_server import servidor          # misma herramienta que el conector local
+    if servidor is None:
+        from supercias_server import servidor      # misma herramienta que el conector local
 
     servidor.settings.streamable_http_path = f"/mcp/{token}"
     servidor.settings.stateless_http = True          # cada llamada es independiente (sin sesión en memoria)
