@@ -104,8 +104,9 @@ def adjuntos(payload: dict) -> list[dict]:
 
     def recorrer(parte):
         if parte.get("filename"):
+            cuerpo = parte.get("body") or {}
             salida.append({"nombre": parte["filename"], "tipo": parte.get("mimeType"),
-                           "tamano": (parte.get("body") or {}).get("size")})
+                           "tamano": cuerpo.get("size"), "id_adjunto": cuerpo.get("attachmentId") or parte.get("partId")})
         for sub in parte.get("parts", []) or []:
             recorrer(sub)
 
@@ -119,7 +120,7 @@ def resumen_mensaje(msg: dict, con_cuerpo: bool = False) -> dict:
          "fecha": c.get("Date"), "asunto": c.get("Subject"), "extracto": html.unescape(msg.get("snippet", ""))}
     if con_cuerpo:
         r["cuerpo"] = cuerpo_texto(msg.get("payload"))
-        r["adjuntos"] = adjuntos(msg.get("payload"))
+        r["adjuntos"] = [{**a, "id_mensaje": msg.get("id")} for a in adjuntos(msg.get("payload"))]
     return r
 
 
@@ -184,3 +185,92 @@ def propuestas_nuevas(dias: int = 30, maximo: int = 30, svc=None) -> list[dict]:
         h["respondida"] = h["mensajes"] > 1 and bool(ultimo) and ultimo != dominio
         salida.append(h)
     return sorted(salida, key=lambda h: _fecha(h["fecha"]), reverse=True)
+
+
+# ----------------------------------------------------------------- adjuntos
+MAX_ADJUNTO = 15 * 1024 * 1024        # bytes
+MAX_TEXTO_ADJUNTO = 30000             # caracteres devueltos a Claude
+
+
+def _buscar_parte(payload: dict, id_adjunto: str) -> dict | None:
+    if not payload:
+        return None
+    cuerpo = payload.get("body") or {}
+    if payload.get("filename") and id_adjunto in (cuerpo.get("attachmentId"), payload.get("partId")):
+        return payload
+    for sub in payload.get("parts", []) or []:
+        encontrada = _buscar_parte(sub, id_adjunto)
+        if encontrada:
+            return encontrada
+    return None
+
+
+def texto_de_archivo(nombre: str, datos: bytes) -> tuple[str, str]:
+    """(texto, formato) de un PDF, PowerPoint, Word, Excel o texto plano. Se procesa en memoria."""
+    import io
+    ext = Path(nombre).suffix.lower()
+    if ext == ".pdf":
+        import pymupdf
+        with pymupdf.open(stream=datos, filetype="pdf") as doc:
+            paginas = [f"[Página {i}]\n{p.get_text().strip()}" for i, p in enumerate(doc, 1)]
+        texto = "\n\n".join(paginas)
+        if not texto.replace("[Página", "").strip(" \n0123456789]"):
+            return "", "pdf sin texto (escaneado)"
+        return texto, "pdf"
+    if ext == ".pptx":
+        from pptx import Presentation
+        prs = Presentation(io.BytesIO(datos))
+        laminas = []
+        for i, lam in enumerate(prs.slides, 1):
+            partes = []
+            for sh in lam.shapes:
+                if sh.has_text_frame and sh.text_frame.text.strip():
+                    partes.append(sh.text_frame.text.strip())
+                if getattr(sh, "has_table", False) and sh.has_table:
+                    partes += [" | ".join(c.text.strip() for c in fila.cells) for fila in sh.table.rows]
+            if partes:
+                laminas.append(f"[Lámina {i}]\n" + "\n".join(partes))
+        return "\n\n".join(laminas), "pptx"
+    if ext == ".docx":
+        import docx
+        d = docx.Document(io.BytesIO(datos))
+        partes = [p.text for p in d.paragraphs if p.text.strip()]
+        for t in d.tables:
+            partes += [" | ".join(c.text.strip() for c in fila.cells) for fila in t.rows]
+        return "\n".join(partes), "docx"
+    if ext in (".xlsx", ".xlsm"):
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(datos), read_only=True, data_only=True)
+        hojas = []
+        for ws in wb.worksheets:
+            filas = [" | ".join("" if v is None else str(v) for v in fila) for fila in ws.iter_rows(values_only=True)]
+            filas = [f for f in filas if f.strip(" |")]
+            if filas:
+                hojas.append(f"[Hoja {ws.title}]\n" + "\n".join(filas))
+        return "\n\n".join(hojas), "xlsx"
+    if ext in (".txt", ".csv", ".md"):
+        return datos.decode("utf-8", errors="replace"), ext[1:]
+    raise GmailError(f"Formato no soportado: {ext or 'sin extensión'} (se leen PDF, PPTX, DOCX, XLSX y texto)")
+
+
+def leer_adjunto(id_mensaje: str, id_adjunto: str, svc=None) -> dict:
+    """Texto de un adjunto (no se guarda en disco). Los ids salen de leer_hilo → adjuntos."""
+    svc = svc or servicio()
+    msg = svc.users().messages().get(userId="me", id=id_mensaje, format="full").execute()
+    parte = _buscar_parte(msg.get("payload"), id_adjunto)
+    if not parte:
+        raise GmailError("No se encontró ese adjunto en el mensaje.")
+    cuerpo = parte.get("body") or {}
+    if (cuerpo.get("size") or 0) > MAX_ADJUNTO:
+        raise GmailError(f"El adjunto pesa más de {MAX_ADJUNTO // 1024 // 1024} MB.")
+    data = cuerpo.get("data")
+    if not data and cuerpo.get("attachmentId"):
+        data = svc.users().messages().attachments().get(userId="me", messageId=id_mensaje,
+                                                        id=cuerpo["attachmentId"]).execute().get("data")
+    if not data:
+        raise GmailError("El adjunto no tiene contenido.")
+    datos = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+    texto, formato = texto_de_archivo(parte["filename"], datos)
+    recortado = len(texto) > MAX_TEXTO_ADJUNTO
+    return {"nombre": parte["filename"], "formato": formato,
+            "texto": texto[:MAX_TEXTO_ADJUNTO] + ("\n[… recortado]" if recortado else ""), "recortado": recortado}

@@ -9,7 +9,7 @@ Claude ──HTTPS──> https://<dirección>/mcp/<TOKEN_GMAIL> ──> su serv
 
 - Permiso único: `gmail.readonly`. No puede enviar, borrar, mover ni marcar correos.
 - El acceso al buzón (token OAuth) y el token del conector quedan **solo en el servidor**.
-- Herramientas: `gmail_cuenta`, `gmail_buscar`, `gmail_leer_hilo`, `gmail_propuestas_en_copia`.
+- Herramientas: `gmail_cuenta`, `gmail_buscar`, `gmail_leer_hilo`, `gmail_leer_adjunto` (texto de PDF, PPTX, DOCX, XLSX), `gmail_propuestas_en_copia`.
 - El dueño del buzón (o el administrador de Google Workspace) debe autorizarlo.
 
 ## 1. Crear el acceso en Google Cloud (una vez, 10 minutos)

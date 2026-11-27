@@ -369,3 +369,46 @@ def test_conector_gmail_remoto_rutas():
     with TestClient(crear_app(token, None, servidor)) as c:
         assert c.get("/salud").text == "ok"
         assert c.get("/mcp/otro").status_code == 404
+
+
+def test_gmail_lee_adjuntos():
+    import base64, io
+    from core import gmail
+    from pptx import Presentation
+    from pptx.util import Inches
+    prs = Presentation()
+    lam = prs.slides.add_slide(prs.slide_layouts[5])
+    lam.shapes.title.text = "Honorarios"
+    tabla = lam.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(6), Inches(1)).table
+    tabla.cell(1, 0).text, tabla.cell(1, 1).text = "Devolución IVA", "5 % + IVA"
+    b = io.BytesIO(); prs.save(b)
+    import pymupdf
+    pdf = pymupdf.open(); pdf.new_page().insert_text((72, 72), "Honorario fijo USD 3.500"); datos_pdf = pdf.tobytes()
+    enc = lambda d: base64.urlsafe_b64encode(d).decode().rstrip("=")
+    mensaje = {"id": "m9", "payload": {"mimeType": "multipart/mixed", "parts": [
+        {"partId": "1", "mimeType": "text/plain", "body": {"data": enc(b"Adjunto propuesta")}},
+        {"partId": "2", "filename": "propuesta.pptx", "mimeType": "application/vnd.openxmlformats",
+         "body": {"attachmentId": "A1", "size": len(b.getvalue())}},
+        {"partId": "3", "filename": "honorarios.pdf", "mimeType": "application/pdf",
+         "body": {"data": enc(datos_pdf), "size": len(datos_pdf)}}]}}
+
+    class Svc(_GmailFalso):
+        def messages(self):
+            return self
+        def attachments(self):
+            return self
+        def get(self, userId, id=None, messageId=None, **_):
+            if messageId:
+                return _Ejecutar({"data": enc(b.getvalue())})
+            return _Ejecutar(mensaje if id == "m9" else self.hilos[id])
+
+    svc = Svc()
+    adj = gmail.resumen_mensaje(mensaje, con_cuerpo=True)["adjuntos"]
+    assert [(a["nombre"], a["id_adjunto"], a["id_mensaje"]) for a in adj] == [
+        ("propuesta.pptx", "A1", "m9"), ("honorarios.pdf", "3", "m9")]
+    r = gmail.leer_adjunto("m9", "A1", svc)
+    assert r["formato"] == "pptx" and "Devolución IVA | 5 % + IVA" in r["texto"]
+    r = gmail.leer_adjunto("m9", "3", svc)
+    assert r["formato"] == "pdf" and "Honorario fijo USD 3.500" in r["texto"]
+    with pytest.raises(gmail.GmailError):
+        gmail.texto_de_archivo("x.zip", b"x")

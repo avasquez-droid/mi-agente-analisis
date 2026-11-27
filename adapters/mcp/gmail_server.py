@@ -60,8 +60,20 @@ def gmail_buscar(consulta: str, maximo: int = 20) -> dict:
 
 @servidor.tool()
 def gmail_leer_hilo(id_hilo: str) -> dict:
-    """Lee un hilo completo: cada mensaje con remitente, destinatarios, fecha, asunto, texto y nombres de adjuntos."""
+    """Lee un hilo completo: cada mensaje con remitente, destinatarios, fecha, asunto, texto y la lista de
+    adjuntos (nombre, tipo, tamaño, id_mensaje e id_adjunto para leerlos con gmail_leer_adjunto)."""
     return _seguro(lambda: {"estado": "ok", **gmail.leer_hilo(id_hilo)})
+
+
+@servidor.tool()
+def gmail_leer_adjunto(id_mensaje: str, id_adjunto: str) -> dict:
+    """Lee el TEXTO de un adjunto (PDF, PowerPoint, Word, Excel o texto). No guarda el archivo.
+
+    Úsalo cuando el honorario, el alcance o el cliente solo están en el archivo de la propuesta.
+    Los ids salen de gmail_leer_hilo → mensajes[].adjuntos[] (`id_mensaje`, `id_adjunto`).
+    Los PDF escaneados (imagen) no tienen texto: se indica en `formato`.
+    """
+    return _seguro(lambda: {"estado": "ok", **gmail.leer_adjunto(id_mensaje, id_adjunto)})
 
 
 @servidor.tool()
