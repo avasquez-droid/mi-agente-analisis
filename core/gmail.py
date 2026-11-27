@@ -7,6 +7,7 @@ borrar, mover ni marcar correos.
 Credenciales (fuera del repositorio):
   GMAIL_TOKEN_FILE  ruta del token de la cuenta autorizada (lo crea adapters/mcp/gmail_autorizar.py).
                     Por defecto privado/gmail_token.json (ignorado por Git).
+  GMAIL_TOKEN_JSON  alternativa: el contenido del token (secreto del hosting, p. ej. Cloud Run).
 """
 from __future__ import annotations
 
@@ -39,17 +40,27 @@ def servicio():
         from googleapiclient.discovery import build
     except ImportError as e:
         raise GmailError("Faltan dependencias: pip install -r adapters/mcp/requirements-gmail.txt") from e
+    contenido = os.environ.get("GMAIL_TOKEN_JSON", "").strip()       # token como secreto (p. ej. Cloud Run)
     ruta = ruta_token()
-    if not ruta.exists():
+    if contenido:
+        import json
+        cred = Credentials.from_authorized_user_info(json.loads(contenido), ALCANCE)
+        ruta = None
+    elif ruta.exists():
+        cred = Credentials.from_authorized_user_file(str(ruta), ALCANCE)
+    else:
         raise GmailError(f"No hay token de Gmail en {ruta}. Ejecute adapters/mcp/gmail_autorizar.py con la cuenta a leer.")
-    cred = Credentials.from_authorized_user_file(str(ruta), ALCANCE)
     if set(cred.scopes or []) - set(ALCANCE):
         raise GmailError("El token tiene más permisos que gmail.readonly: vuelva a autorizar con gmail_autorizar.py.")
     if not cred.valid:
         if cred.expired and cred.refresh_token:
             cred.refresh(Request())
-            ruta.write_text(cred.to_json(), encoding="utf-8")
-            os.chmod(ruta, 0o600)
+            if ruta is not None:
+                try:                                  # en algunos servidores el archivo es de solo lectura
+                    ruta.write_text(cred.to_json(), encoding="utf-8")
+                    os.chmod(ruta, 0o600)
+                except OSError:
+                    pass
         else:
             raise GmailError("El token de Gmail no es válido: vuelva a autorizar con gmail_autorizar.py.")
     return build("gmail", "v1", credentials=cred, cache_discovery=False)

@@ -1,0 +1,7 @@
+privado/
+salidas/
+.git/
+.venv/
+**/__pycache__/
+*.json
+#!include:.gitignore

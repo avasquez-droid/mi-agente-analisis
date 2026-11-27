@@ -43,6 +43,33 @@ No requiere servidor ni aprobación del Owner. Funciona mientras la app de escri
 3. Cierre Claude por completo (bandeja → Salir) y ábralo. En Ajustes → Desarrollador debe aparecer `gmail-census`.
 4. Pruebe: «¿Qué propuestas nuevas me copiaron en los últimos 30 días?»
 
+## 3C. Siempre encendido en Google Cloud Run (sin servidor propio ni PC encendido)
+Corre en el mismo proyecto de Google Cloud (`agente-comercial-census`). Todo se hace desde el navegador,
+en **Cloud Shell** (icono `>_` arriba a la derecha de console.cloud.google.com). Requiere tener una cuenta
+de facturación vinculada al proyecto; con este uso queda dentro del nivel gratuito de Cloud Run.
+
+1. En Cloud Shell, menú ⋮ → **Subir** → `gmail_token.json`. Luego:
+   ```bash
+   gcloud config set project agente-comercial-census
+   gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com
+   gcloud secrets create gmail-token --data-file=gmail_token.json && rm gmail_token.json
+   python3 -c "import secrets; print(secrets.token_urlsafe(32), end='')" | gcloud secrets create gmail-conector-token --data-file=-
+   N=$(gcloud projects describe agente-comercial-census --format='value(projectNumber)')
+   for s in gmail-token gmail-conector-token; do gcloud secrets add-iam-policy-binding $s \
+     --member="serviceAccount:$N-compute@developer.gserviceaccount.com" --role=roles/secretmanager.secretAccessor; done
+   git clone https://github.com/avasquez-droid/mi-agente-analisis.git && cd mi-agente-analisis
+   gcloud run deploy gmail-census --source . --region us-east1 --allow-unauthenticated \
+     --set-secrets GMAIL_TOKEN_JSON=gmail-token:latest,GMAIL_CONECTOR_TOKEN=gmail-conector-token:latest \
+     --min-instances 0 --max-instances 1 --memory 512Mi
+   ```
+2. Al terminar muestra `Service URL: https://gmail-census-….run.app`. Pruebe `<Service URL>/salud` → `ok`.
+3. Token del conector (para armar la URL; no lo comparta):
+   `gcloud secrets versions access latest --secret=gmail-conector-token`
+4. En Claude, conector personalizado con URL `<Service URL>/mcp/<token del paso 3>`. La dirección es fija.
+
+Actualizar tras cambios en el repositorio: en Cloud Shell, `cd mi-agente-analisis && git pull` y repetir el
+`gcloud run deploy …`. Si se vuelve a autorizar el buzón: `gcloud secrets versions add gmail-token --data-file=gmail_token.json`.
+
 ## 3B. Con servidor (para usarlo desde la web, el móvil o tareas en la nube)
 ```bash
 pip install -r adapters/mcp/requirements.txt -r adapters/mcp/requirements-gmail.txt
