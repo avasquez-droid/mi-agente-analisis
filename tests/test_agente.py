@@ -405,8 +405,8 @@ def test_gmail_lee_adjuntos():
     svc = Svc()
     adj = gmail.resumen_mensaje(mensaje, con_cuerpo=True)["adjuntos"]
     assert [(a["nombre"], a["id_adjunto"], a["id_mensaje"]) for a in adj] == [
-        ("propuesta.pptx", "A1", "m9"), ("honorarios.pdf", "3", "m9")]
-    r = gmail.leer_adjunto("m9", "A1", svc)
+        ("propuesta.pptx", "2", "m9"), ("honorarios.pdf", "3", "m9")]
+    r = gmail.leer_adjunto("m9", "2", svc)          # por partId: el attachmentId de Gmail cambia en cada consulta
     assert r["formato"] == "pptx" and "Devolución IVA | 5 % + IVA" in r["texto"]
     r = gmail.leer_adjunto("m9", "3", svc)
     assert r["formato"] == "pdf" and "Honorario fijo USD 3.500" in r["texto"]

@@ -106,7 +106,7 @@ def adjuntos(payload: dict) -> list[dict]:
         if parte.get("filename"):
             cuerpo = parte.get("body") or {}
             salida.append({"nombre": parte["filename"], "tipo": parte.get("mimeType"),
-                           "tamano": cuerpo.get("size"), "id_adjunto": cuerpo.get("attachmentId") or parte.get("partId")})
+                           "tamano": cuerpo.get("size"), "id_adjunto": parte.get("partId") or parte["filename"]})
         for sub in parte.get("parts", []) or []:
             recorrer(sub)
 
@@ -195,8 +195,9 @@ MAX_TEXTO_ADJUNTO = 30000             # caracteres devueltos a Claude
 def _buscar_parte(payload: dict, id_adjunto: str) -> dict | None:
     if not payload:
         return None
-    cuerpo = payload.get("body") or {}
-    if payload.get("filename") and id_adjunto in (cuerpo.get("attachmentId"), payload.get("partId")):
+    # Gmail cambia el attachmentId en cada consulta: se identifica por partId (estable) o por nombre
+    if payload.get("filename") and id_adjunto in (payload.get("partId"), payload.get("filename"),
+                                                  (payload.get("body") or {}).get("attachmentId")):
         return payload
     for sub in payload.get("parts", []) or []:
         encontrada = _buscar_parte(sub, id_adjunto)
