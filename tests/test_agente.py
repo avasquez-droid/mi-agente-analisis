@@ -473,3 +473,27 @@ def test_bandeja_sin_clave(monkeypatch):
     monkeypatch.delenv("REV_CORREO_COM", raising=False)
     with pytest.raises(bandeja.BandejaError):
         bandeja.enviar_cuerpo({"id_hilo": "H1", "mensajes": []})
+
+
+def test_bandeja_incluye_archivo_y_ajusta_tamano():
+    from core import bandeja
+    import base64, json
+    hilo = {"id_hilo": "H2", "mensajes": [
+        {"id": "m1", "de": "c.koehn@censusconsultores.com.ec", "para": "x@y.com", "cc": "",
+         "fecha": "Thu, 19 Nov 2026 10:59:23 -0500", "asunto": "Propuesta – X",
+         "cuerpo": "Adjunto.", "adjuntos": [
+             {"nombre": "a.pdf", "tipo": "application/pdf", "id_adjunto": "1", "id_mensaje": "m1", "tamano": 3},
+             {"nombre": "b.pdf", "tipo": "application/pdf", "id_adjunto": "2", "id_mensaje": "m1", "tamano": 3}]}]}
+    grande = base64.b64encode(b"Z" * 4_000_000).decode()
+    chico = base64.b64encode(b"ok").decode()
+    def leer(idm, ida):
+        return {"tipo": "application/pdf", "tamano": 4_000_000 if ida == "1" else 2,
+                "base64": grande if ida == "1" else chico, "texto": "honorario USD 500", "recortado": False}
+    c = bandeja.armar_hilo(hilo, leer)
+    a1, a2 = c["mensajes"][0]["adjuntos"]
+    assert a1["contenido_base64"] and a1["adjunto_incluido"] and a1["texto"] == "honorario USD 500"
+    bandeja._ajustar_tamano(c)                 # el grande no cabe: se quita su base64, el chico se queda
+    a1, a2 = c["mensajes"][0]["adjuntos"]
+    assert a1["contenido_base64"] == "" and a1["adjunto_incluido"] is False and a1["texto"] == "honorario USD 500"
+    assert a2["contenido_base64"] and a2["adjunto_incluido"] is True
+    assert len(json.dumps(c).encode()) <= bandeja.MAX_ENVIO

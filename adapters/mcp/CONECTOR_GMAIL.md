@@ -159,3 +159,17 @@ WantedBy=timers.target
 ```
 `/etc/census/bandeja.env` (permisos 600) con `REV_CORREO_COM=…`, `REV_CORREO_URL=…` y `GMAIL_TOKEN_FILE=…`.
 Activar: `sudo systemctl enable --now bandeja-correo.timer`. Ver la última corrida: `journalctl -u bandeja-correo`.
+
+### Archivo original de los adjuntos (además del texto)
+Desde esta versión, cada adjunto lleva también el **archivo original** para abrirlo o descargarlo en el CRM,
+no solo su texto. Campos nuevos por adjunto (el CRM los guarda y muestra; si no los maneja aún, los ignora):
+
+| Campo | Qué es |
+|---|---|
+| `contenido_base64` | El archivo original en base64. Vacío si se omitió por tamaño. |
+| `tamano` | Tamaño del archivo en bytes. |
+| `adjunto_incluido` | `true` si va el archivo; `false` si solo va el texto (se omitió por peso). |
+
+El envío total se mantiene bajo 5 MB: si un hilo trae adjuntos muy pesados, el proceso **quita el archivo
+de los más grandes** (conserva su texto) y los marca `adjunto_incluido: false`. El CRM debería ofrecer
+"ver/descargar" cuando `contenido_base64` viene, y solo el texto cuando no.

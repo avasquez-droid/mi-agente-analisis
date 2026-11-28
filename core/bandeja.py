@@ -94,14 +94,19 @@ def armar_hilo(hilo: dict, con_adjuntos=None) -> dict:
         textos.append(cuerpo)
         adjuntos = []
         for a in m.get("adjuntos") or []:
-            item = {"nombre": a.get("nombre"), "tipo": a.get("tipo"), "texto": "", "recortado": False}
+            item = {"nombre": a.get("nombre"), "tipo": a.get("tipo"), "texto": "", "recortado": False,
+                    "contenido_base64": "", "tamano": a.get("tamano"), "adjunto_incluido": False}
             if con_adjuntos and a.get("id_adjunto"):
                 try:
                     r = con_adjuntos(a["id_mensaje"], a["id_adjunto"])
                     item["texto"], item["recortado"] = r.get("texto", ""), bool(r.get("recortado"))
+                    item["contenido_base64"] = r.get("base64", "")
+                    item["tipo"] = r.get("tipo") or item["tipo"]
+                    item["tamano"] = r.get("tamano", item["tamano"])
+                    item["adjunto_incluido"] = bool(item["contenido_base64"])
                     textos.append(item["texto"])
                 except gmail.GmailError:
-                    item["texto"] = ""        # formato no soportado o escaneado: queda vacío
+                    pass                      # no se pudo bajar/leer: queda sin texto ni archivo
             adjuntos.append(item)
         mensajes.append({
             "id": m.get("id"), "fecha": _iso(m.get("fecha")),
@@ -121,6 +126,33 @@ def armar_hilo(hilo: dict, con_adjuntos=None) -> dict:
         "sugerencia": _sugerencia(primero.get("asunto") or "", destinatarios, textos),
         "mensajes": mensajes,
     }
+
+
+def _adjunto_con_binario(id_mensaje: str, id_adjunto: str, svc) -> dict:
+    """Baja el adjunto: texto (para buscar) + archivo original en base64 (para abrirlo en el CRM)."""
+    import base64 as b64
+    nombre, tipo, datos = gmail.descargar_adjunto(id_mensaje, id_adjunto, svc)
+    try:
+        texto, _ = gmail.texto_de_archivo(nombre, datos)
+    except gmail.GmailError:
+        texto = ""                            # imagen, escaneado o formato sin texto: igual va el archivo
+    recortado = len(texto) > gmail.MAX_TEXTO_ADJUNTO
+    return {"tipo": tipo, "tamano": len(datos), "base64": b64.b64encode(datos).decode(),
+            "texto": texto[:gmail.MAX_TEXTO_ADJUNTO] + ("\n[… recortado]" if recortado else ""),
+            "recortado": recortado}
+
+
+def _ajustar_tamano(cuerpo: dict, limite: int = MAX_ENVIO - 512 * 1024) -> dict:
+    """Si el envío supera el límite, quita el archivo original (base64) de los adjuntos más pesados —
+    conservando su texto— hasta que quepa. Marca `adjunto_incluido=false` en los que se omiten."""
+    import json
+    adjuntos = [a for m in cuerpo["mensajes"] for a in m["adjuntos"] if a.get("contenido_base64")]
+    adjuntos.sort(key=lambda a: len(a["contenido_base64"]), reverse=True)
+    for a in adjuntos:
+        if len(json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")) <= limite:
+            break
+        a["contenido_base64"], a["adjunto_incluido"] = "", False
+    return cuerpo
 
 
 # ----------------------------------------------------------------- envío
@@ -169,11 +201,11 @@ def enviar_propuestas(dias: int = 14, maximo: int = 50, svc=None, sesion=None,
     svc = svc or gmail.servicio()
     q = consulta or f"subject:(propuesta OR propuestas) newer_than:{max(1, int(dias))}d -in:sent"
     hilos = gmail.buscar(q, maximo, svc)
-    leer = lambda idm, ida: gmail.leer_adjunto(idm, ida, svc)
+    leer = lambda idm, ida: _adjunto_con_binario(idm, ida, svc)
     resumen = {"revisados": len(hilos), "creadas": 0, "actualizadas": 0, "sin_cambios": 0, "errores": []}
     for h in hilos:
         try:
-            cuerpo = armar_hilo(gmail.leer_hilo(h["id_hilo"], svc), leer)
+            cuerpo = _ajustar_tamano(armar_hilo(gmail.leer_hilo(h["id_hilo"], svc), leer))
             r = enviar_cuerpo(cuerpo, sesion)
             estado = r["estado"]
             resumen["creadas" if estado == "creada" else

@@ -254,8 +254,8 @@ def texto_de_archivo(nombre: str, datos: bytes) -> tuple[str, str]:
     raise GmailError(f"Formato no soportado: {ext or 'sin extensión'} (se leen PDF, PPTX, DOCX, XLSX y texto)")
 
 
-def leer_adjunto(id_mensaje: str, id_adjunto: str, svc=None) -> dict:
-    """Texto de un adjunto (no se guarda en disco). Los ids salen de leer_hilo → adjuntos."""
+def descargar_adjunto(id_mensaje: str, id_adjunto: str, svc=None) -> tuple[str, str, bytes]:
+    """Baja un adjunto en memoria: (nombre, tipo MIME, bytes). Los ids salen de leer_hilo → adjuntos."""
     svc = svc or servicio()
     msg = svc.users().messages().get(userId="me", id=id_mensaje, format="full").execute()
     parte = _buscar_parte(msg.get("payload"), id_adjunto)
@@ -270,8 +270,14 @@ def leer_adjunto(id_mensaje: str, id_adjunto: str, svc=None) -> dict:
                                                         id=cuerpo["attachmentId"]).execute().get("data")
     if not data:
         raise GmailError("El adjunto no tiene contenido.")
-    datos = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
-    texto, formato = texto_de_archivo(parte["filename"], datos)
+    return parte["filename"], parte.get("mimeType", "application/octet-stream"), \
+        base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def leer_adjunto(id_mensaje: str, id_adjunto: str, svc=None) -> dict:
+    """Texto de un adjunto (no se guarda en disco). Los ids salen de leer_hilo → adjuntos."""
+    nombre, _, datos = descargar_adjunto(id_mensaje, id_adjunto, svc)
+    texto, formato = texto_de_archivo(nombre, datos)
     recortado = len(texto) > MAX_TEXTO_ADJUNTO
-    return {"nombre": parte["filename"], "formato": formato,
+    return {"nombre": nombre, "formato": formato,
             "texto": texto[:MAX_TEXTO_ADJUNTO] + ("\n[… recortado]" if recortado else ""), "recortado": recortado}
