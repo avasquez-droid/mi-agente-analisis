@@ -313,6 +313,16 @@ def cmd_presentacion_cobranza(a):
     print(f"Presentación generada: {ruta}")
 
 
+def cmd_bandeja(a):
+    from .bandeja import enviar_propuestas
+    r = enviar_propuestas(a.dias, a.maximo)
+    print(f"Hilos revisados: {r['revisados']} · creadas {r['creadas']} · actualizadas {r['actualizadas']} · "
+          f"sin cambios {r['sin_cambios']}")
+    for e in r["errores"]:
+        print(f"  ! {e['asunto']}: {e['error']}")
+    return 1 if r["errores"] else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for flujo in (sys.stdout, sys.stderr):           # Windows: forzar UTF-8
         if hasattr(flujo, "reconfigure"):
@@ -394,9 +404,13 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--salida", default=None)
     pc.set_defaults(f=cmd_presentacion_cobranza)
 
+    bd = sub.add_parser("bandeja", help="Envía las propuestas del correo a la bandeja del CRM (census-tracking-web)")
+    bd.add_argument("--dias", type=int, default=14, help="antigüedad máxima de los hilos (por defecto 14)")
+    bd.add_argument("--maximo", type=int, default=50, help="hilos a revisar por corrida (1 a 50)")
+    bd.set_defaults(f=cmd_bandeja)
+
     a = p.parse_args(argv)
-    a.f(a)
-    return 0
+    return a.f(a) or 0
 
 
 if __name__ == "__main__":

@@ -121,3 +121,41 @@ WantedBy=multi-user.target
 ```
 `/etc/gmail-census.env` (permisos 600): `GMAIL_CONECTOR_TOKEN=...` y `GMAIL_TOKEN_FILE=/etc/census/gmail_token.json`.
 Luego: `sudo systemctl enable --now gmail-census`.
+
+## Envío automático a la bandeja del CRM (census-tracking-web)
+El comando `bandeja` lee las propuestas del correo y las envía al endpoint del CRM (contrato v3). No crea
+nada en el CRM: deja cada hilo en una bandeja para que el equipo comercial decida. Es idempotente, así que
+se puede correr cada cierto tiempo sin duplicar. Corre en el servidor; no necesita que Claude esté abierto.
+
+Variables (en el `.env` del proceso, nunca en el código):
+```bash
+export REV_CORREO_COM='<clave del endpoint>'          # la misma de REV_CORREO_COM en el CRM
+export REV_CORREO_URL='https://app.censusconsultores.com.ec/api/comercial/propuestas-correo'  # opcional
+export GMAIL_TOKEN_FILE=/etc/census/gmail_token.json   # o GMAIL_TOKEN_JSON
+```
+Prueba manual (un solo hilo reciente): `python -m core.cli bandeja --dias 1`
+Imprime cuántos hilos se crearon, actualizaron o quedaron sin cambios, y los que fallaron.
+
+Tarea programada (systemd timer) — `/etc/systemd/system/bandeja-correo.service`:
+```ini
+[Unit]
+Description=Enviar propuestas del correo a la bandeja del CRM
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/mi-agente-analisis
+EnvironmentFile=/etc/census/bandeja.env
+ExecStart=/opt/mi-agente-analisis/.venv/bin/python -m core.cli bandeja --dias 14
+```
+`/etc/systemd/system/bandeja-correo.timer`:
+```ini
+[Unit]
+Description=Bandeja de propuestas cada hora
+[Timer]
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+`/etc/census/bandeja.env` (permisos 600) con `REV_CORREO_COM=…`, `REV_CORREO_URL=…` y `GMAIL_TOKEN_FILE=…`.
+Activar: `sudo systemctl enable --now bandeja-correo.timer`. Ver la última corrida: `journalctl -u bandeja-correo`.

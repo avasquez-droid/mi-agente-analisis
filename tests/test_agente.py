@@ -412,3 +412,64 @@ def test_gmail_lee_adjuntos():
     assert r["formato"] == "pdf" and "Honorario fijo USD 3.500" in r["texto"]
     with pytest.raises(gmail.GmailError):
         gmail.texto_de_archivo("x.zip", b"x")
+
+
+# ----------------------------------------------------------------- bandeja del CRM
+def test_bandeja_arma_cuerpo_v3():
+    from core import bandeja
+    hilo = {"id_hilo": "H1", "mensajes": [
+        {"id": "m1", "de": "Christel <c.koehn@censusconsultores.com.ec>",
+         "para": "Cliente <gerencia@empresa.com>", "cc": "Priscila <p.rodriguez@censusconsultores.com.ec>",
+         "fecha": "Thu, 19 Nov 2026 10:59:23 -0500", "asunto": "Propuesta de servicios laborales – EMPRESA S.A.",
+         "cuerpo": "Adjuntamos nuestra propuesta por USD 1.000 + IVA mensual.",
+         "adjuntos": [{"nombre": "Propuesta.pdf", "tipo": "application/pdf", "id_adjunto": "1", "id_mensaje": "m1"}]},
+        {"id": "m2", "de": "Cliente <gerencia@empresa.com>", "para": "c.koehn@censusconsultores.com.ec", "cc": "",
+         "fecha": "Wed, 25 Nov 2026 12:10:51 -0500", "asunto": "Re: Propuesta", "cuerpo": "Gracias, lo revisamos.",
+         "adjuntos": []}]}
+    leer = lambda idm, ida: {"texto": "Honorario fijo USD 1.000", "recortado": False}
+    c = bandeja.armar_hilo(hilo, leer)
+    assert c["id_hilo"] == "H1" and c["enviada_por"] == "c.koehn@censusconsultores.com.ec"
+    assert c["fecha_envio"] == "2026-11-19" and c["respondida"] is True
+    assert c["mensajes"][0]["para"] == ["gerencia@empresa.com"]
+    assert c["mensajes"][0]["cc"] == ["p.rodriguez@censusconsultores.com.ec"]
+    assert c["mensajes"][0]["adjuntos"][0]["texto"] == "Honorario fijo USD 1.000"
+    assert c["mensajes"][1]["id"] == "m2" and c["mensajes"][1]["adjuntos"] == []
+    assert c["sugerencia"]["cliente"] == "EMPRESA S.A." and "1.000" in c["sugerencia"]["honorario"]
+
+
+def test_bandeja_envia_y_maneja_errores(monkeypatch):
+    from core import bandeja
+    monkeypatch.setenv("REV_CORREO_COM", "clave-de-prueba")
+
+    class Resp:
+        def __init__(self, code, cuerpo): self.status_code, self._c = code, cuerpo
+        def json(self): return self._c
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise AssertionError("no debería")
+
+    class Sesion:
+        def __init__(self, resp): self.resp, self.visto = resp, {}
+        def post(self, url, data, headers, timeout):
+            self.visto = {"url": url, "key": headers["X-Api-Key"], "data": data}
+            return self.resp
+
+    s = Sesion(Resp(201, {"estado": "creada", "id": 5, "mensajes_nuevos": 2}))
+    r = bandeja.enviar_cuerpo({"id_hilo": "H1", "mensajes": []}, s)
+    assert r["estado"] == "creada" and s.visto["key"] == "clave-de-prueba"
+    assert "censusconsultores.com.ec" in s.visto["url"]
+
+    with pytest.raises(bandeja.BandejaError) as e:
+        bandeja.enviar_cuerpo({"id_hilo": "H1"}, Sesion(Resp(401, {})))
+    assert str(e.value).startswith("401")
+
+    with pytest.raises(bandeja.BandejaError) as e:
+        bandeja.enviar_cuerpo({"id_hilo": "H1"}, Sesion(Resp(503, {})))
+    assert str(e.value).startswith("503")
+
+
+def test_bandeja_sin_clave(monkeypatch):
+    from core import bandeja
+    monkeypatch.delenv("REV_CORREO_COM", raising=False)
+    with pytest.raises(bandeja.BandejaError):
+        bandeja.enviar_cuerpo({"id_hilo": "H1", "mensajes": []})
