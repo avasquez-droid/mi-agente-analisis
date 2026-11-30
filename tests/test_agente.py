@@ -415,7 +415,7 @@ def test_gmail_lee_adjuntos():
 
 
 # ----------------------------------------------------------------- bandeja del CRM
-def test_bandeja_arma_cuerpo_v3():
+def test_bandeja_arma_cuerpo_v4():
     from core import bandeja
     hilo = {"id_hilo": "H1", "mensajes": [
         {"id": "m1", "de": "Christel <c.koehn@censusconsultores.com.ec>",
@@ -432,7 +432,9 @@ def test_bandeja_arma_cuerpo_v3():
     assert c["fecha_envio"] == "2026-11-19" and c["respondida"] is True
     assert c["mensajes"][0]["para"] == ["gerencia@empresa.com"]
     assert c["mensajes"][0]["cc"] == ["p.rodriguez@censusconsultores.com.ec"]
-    assert c["mensajes"][0]["adjuntos"][0]["texto"] == "Honorario fijo USD 1.000"
+    a0 = c["mensajes"][0]["adjuntos"][0]
+    assert a0["texto"] == "Honorario fijo USD 1.000" and a0["nombre"] == "Propuesta.pdf"
+    assert "contenido_base64" not in a0           # v4: el archivo NO va en el JSON del hilo
     assert c["mensajes"][1]["id"] == "m2" and c["mensajes"][1]["adjuntos"] == []
     assert c["sugerencia"]["cliente"] == "EMPRESA S.A." and "1.000" in c["sugerencia"]["honorario"]
 
@@ -475,25 +477,48 @@ def test_bandeja_sin_clave(monkeypatch):
         bandeja.enviar_cuerpo({"id_hilo": "H1", "mensajes": []})
 
 
-def test_bandeja_incluye_archivo_y_ajusta_tamano():
+def test_bandeja_subir_adjunto_multipart(monkeypatch):
+    """v4 sección 7: el archivo se sube aparte por multipart al endpoint …/adjuntos."""
     from core import bandeja
-    import base64, json
-    hilo = {"id_hilo": "H2", "mensajes": [
-        {"id": "m1", "de": "c.koehn@censusconsultores.com.ec", "para": "x@y.com", "cc": "",
-         "fecha": "Thu, 19 Nov 2026 10:59:23 -0500", "asunto": "Propuesta – X",
-         "cuerpo": "Adjunto.", "adjuntos": [
-             {"nombre": "a.pdf", "tipo": "application/pdf", "id_adjunto": "1", "id_mensaje": "m1", "tamano": 3},
-             {"nombre": "b.pdf", "tipo": "application/pdf", "id_adjunto": "2", "id_mensaje": "m1", "tamano": 3}]}]}
-    grande = base64.b64encode(b"Z" * 4_000_000).decode()
-    chico = base64.b64encode(b"ok").decode()
-    def leer(idm, ida):
-        return {"tipo": "application/pdf", "tamano": 4_000_000 if ida == "1" else 2,
-                "base64": grande if ida == "1" else chico, "texto": "honorario USD 500", "recortado": False}
-    c = bandeja.armar_hilo(hilo, leer)
-    a1, a2 = c["mensajes"][0]["adjuntos"]
-    assert a1["contenido_base64"] and a1["adjunto_incluido"] and a1["texto"] == "honorario USD 500"
-    bandeja._ajustar_tamano(c)                 # el grande no cabe: se quita su base64, el chico se queda
-    a1, a2 = c["mensajes"][0]["adjuntos"]
-    assert a1["contenido_base64"] == "" and a1["adjunto_incluido"] is False and a1["texto"] == "honorario USD 500"
-    assert a2["contenido_base64"] and a2["adjunto_incluido"] is True
-    assert len(json.dumps(c).encode()) <= bandeja.MAX_ENVIO
+    monkeypatch.setenv("REV_CORREO_COM", "clave-de-prueba")
+
+    class Resp:
+        def __init__(self, code, cuerpo): self.status_code, self._c = code, cuerpo
+        def json(self): return self._c
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise AssertionError("no debería")
+
+    class Sesion:
+        def __init__(self, resp): self.resp, self.visto = resp, {}
+        def post(self, url, data=None, files=None, headers=None, timeout=None):
+            self.visto = {"url": url, "data": data, "files": files, "key": headers["X-Api-Key"]}
+            return self.resp
+
+    s = Sesion(Resp(201, {"estado": "guardado"}))
+    r = bandeja.subir_adjunto("H1", "m1", "Propuesta.pdf", b"%PDF-1.4 ...", s)
+    assert r["estado"] == "guardado"
+    assert s.visto["url"].endswith("/adjuntos") and s.visto["key"] == "clave-de-prueba"
+    assert s.visto["data"] == {"id_hilo": "H1", "id_mensaje": "m1", "nombre": "Propuesta.pdf"}
+    assert s.visto["files"]["archivo"][0] == "Propuesta.pdf"
+
+    # 200 sin cambios (idempotente)
+    r = bandeja.subir_adjunto("H1", "m1", "Propuesta.pdf", b"x", Sesion(Resp(200, {"estado": "sin_cambios"})))
+    assert r["estado"] == "sin_cambios"
+
+    # 415 tipo no aceptado → se omite (queda solo el texto), no lanza
+    r = bandeja.subir_adjunto("H1", "m1", "escaneo.bmp", b"x", Sesion(Resp(415, {})))
+    assert r["estado"] == "omitido"
+
+    # macros: se descarta antes de llamar al servidor
+    r = bandeja.subir_adjunto("H1", "m1", "plantilla.xlsm", b"x", Sesion(Resp(201, {})))
+    assert r["estado"] == "omitido" and r["http"] == 0
+
+    # > 20 MB: se descarta antes de llamar al servidor
+    r = bandeja.subir_adjunto("H1", "m1", "grande.pdf", b"Z" * (bandeja.MAX_ARCHIVO + 1), Sesion(Resp(201, {})))
+    assert r["estado"] == "omitido" and r["http"] == 0
+
+    # 401 → sí lanza (no reintentar)
+    with pytest.raises(bandeja.BandejaError) as e:
+        bandeja.subir_adjunto("H1", "m1", "a.pdf", b"x", Sesion(Resp(401, {})))
+    assert str(e.value).startswith("401")

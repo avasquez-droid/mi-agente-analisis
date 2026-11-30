@@ -317,7 +317,8 @@ def cmd_bandeja(a):
     from .bandeja import enviar_propuestas
     r = enviar_propuestas(a.dias, a.maximo)
     print(f"Hilos revisados: {r['revisados']} · creadas {r['creadas']} · actualizadas {r['actualizadas']} · "
-          f"sin cambios {r['sin_cambios']}")
+          f"sin cambios {r['sin_cambios']} · adjuntos subidos {r.get('adjuntos_subidos', 0)} · "
+          f"omitidos {r.get('adjuntos_omitidos', 0)}")
     for e in r["errores"]:
         print(f"  ! {e['asunto']}: {e['error']}")
     return 1 if r["errores"] else 0
