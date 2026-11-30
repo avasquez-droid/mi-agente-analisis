@@ -35,6 +35,10 @@ MAX_ENVIO = 5 * 1024 * 1024         # 5 MB por envío del hilo (el CRM responde 
 MAX_ARCHIVO = 20 * 1024 * 1024      # 20 MB por adjunto (el CRM responde 413 si se pasa)
 CENSUS = "censusconsultores.com.ec"
 
+# Correos gratuitos: no identifican a la empresa cliente, así que no se usan para deducir «cliente».
+DOMINIOS_GRATUITOS = {"gmail.com", "hotmail.com", "hotmail.es", "outlook.com", "outlook.es", "live.com",
+                      "yahoo.com", "yahoo.es", "icloud.com", "aol.com", "protonmail.com", "gmx.com"}
+
 # Tipos que el CRM acepta en el endpoint de adjuntos (sección 7). Los de macros se descartan antes de subir.
 EXT_ACEPTADAS = {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".png", ".jpg", ".jpeg",
                  ".csv", ".txt"}
@@ -72,16 +76,26 @@ def _iso(valor: str | None) -> str:
 
 def _sugerencia(asunto: str, destinatarios: list[str], textos: list[str]) -> dict:
     """Ayuda tentativa para quien revisa (puede venir vacía o equivocada): cliente por el asunto o el
-    destinatario externo; honorario por una expresión frecuente. servicio y ruc quedan al humano."""
+    destinatario externo; honorario por una expresión frecuente. servicio y ruc quedan al humano.
+
+    Reglas de calidad:
+    - cliente: del asunto («Propuesta … - CLIENTE») o del dominio del destinatario externo, saltando los
+      correos gratuitos (gmail, hotmail, outlook…) que no identifican a la empresa. Mejor vacío que un
+      dominio genérico; el humano lo completa desde la firma o el cuerpo.
+    - honorario: solo si hay un monto real (exige al menos un dígito). «USD» sin cifra se descarta.
+    - servicio y ruc: siempre vacíos; los decide quien revisa (idealmente contra el catálogo del CRM)."""
     cliente = ""
     m = re.split(r"\s[–-]\s", asunto)          # «Propuesta … - CLIENTE»
     if len(m) > 1 and m[-1].strip():
         cliente = m[-1].strip()
     if not cliente:
-        externo = next((d for d in destinatarios if _dominio(d) and _dominio(d) != CENSUS), "")
+        externo = next((d for d in destinatarios
+                        if _dominio(d) and _dominio(d) != CENSUS
+                        and _dominio(d) not in DOMINIOS_GRATUITOS), "")
         cliente = _dominio(externo).split(".")[0].upper() if externo else ""
     honorario = ""
-    patron = re.compile(r"(USD\s*\$?\s*[\d.,]+\s*(?:\+\s*IVA|m[aá]s\s+IVA)?(?:\s*(?:mensual|\+ IVA))?)", re.I)
+    patron = re.compile(
+        r"(USD\s*\$?\s*(?=[\d.,]*\d)[\d.,]+\s*(?:\+\s*IVA|m[aá]s\s+IVA)?(?:\s*(?:mensual|\+ IVA))?)", re.I)
     for t in textos:
         g = patron.search(t or "")
         if g:

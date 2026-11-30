@@ -439,6 +439,22 @@ def test_bandeja_arma_cuerpo_v4():
     assert c["sugerencia"]["cliente"] == "EMPRESA S.A." and "1.000" in c["sugerencia"]["honorario"]
 
 
+def test_bandeja_sugerencia_calidad():
+    """Reglas de calidad: no deducir cliente de correos gratuitos; honorario solo con monto real."""
+    from core import bandeja
+    # Cliente desde dominio gratuito (gerente@hotmail.com) → NO se deduce «HOTMAIL», queda vacío.
+    s = bandeja._sugerencia("Propuesta de servicios", ["gerente@hotmail.com"], ["Saludos"])
+    assert s["cliente"] == ""
+    # Destinatario con dominio de empresa → sí se deduce.
+    s = bandeja._sugerencia("Propuesta de servicios", ["gerencia@acme.com"], ["Saludos"])
+    assert s["cliente"] == "ACME"
+    # Honorario: «USD.» sin cifra → vacío; con monto real → se captura.
+    assert bandeja._sugerencia("P", [], ["El valor es USD. por definir"])["honorario"] == ""
+    assert "1.200" in bandeja._sugerencia("P", [], ["Honorario USD 1.200 + IVA"])["honorario"]
+    # servicio y ruc siempre vacíos (los decide el humano).
+    assert s["servicio"] == "" and s["ruc"] == ""
+
+
 def test_bandeja_envia_y_maneja_errores(monkeypatch):
     from core import bandeja
     monkeypatch.setenv("REV_CORREO_COM", "clave-de-prueba")
