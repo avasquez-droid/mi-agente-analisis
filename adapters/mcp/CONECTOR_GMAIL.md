@@ -123,7 +123,7 @@ WantedBy=multi-user.target
 Luego: `sudo systemctl enable --now gmail-census`.
 
 ## Envío automático a la bandeja del CRM (census-tracking-web)
-El comando `bandeja` lee las propuestas del correo y las envía al endpoint del CRM (contrato v3). No crea
+El comando `bandeja` lee las propuestas del correo y las envía al endpoint del CRM (contrato v4). No crea
 nada en el CRM: deja cada hilo en una bandeja para que el equipo comercial decida. Es idempotente, así que
 se puede correr cada cierto tiempo sin duplicar. Corre en el servidor; no necesita que Claude esté abierto.
 
@@ -160,16 +160,22 @@ WantedBy=timers.target
 `/etc/census/bandeja.env` (permisos 600) con `REV_CORREO_COM=…`, `REV_CORREO_URL=…` y `GMAIL_TOKEN_FILE=…`.
 Activar: `sudo systemctl enable --now bandeja-correo.timer`. Ver la última corrida: `journalctl -u bandeja-correo`.
 
-### Archivo original de los adjuntos (además del texto)
-Desde esta versión, cada adjunto lleva también el **archivo original** para abrirlo o descargarlo en el CRM,
-no solo su texto. Campos nuevos por adjunto (el CRM los guarda y muestra; si no los maneja aún, los ignora):
+### Archivo original de los adjuntos (contrato v4, sección 7)
+El hilo se envía igual (texto de cada adjunto en el JSON). Además, **después de enviar el hilo**, el proceso
+sube el **archivo original** de cada adjunto, uno por uno, en una llamada aparte (multipart) a:
 
-| Campo | Qué es |
-|---|---|
-| `contenido_base64` | El archivo original en base64. Vacío si se omitió por tamaño. |
-| `tamano` | Tamaño del archivo en bytes. |
-| `adjunto_incluido` | `true` si va el archivo; `false` si solo va el texto (se omitió por peso). |
+```
+POST https://app.censusconsultores.com.ec/api/comercial/propuestas-correo/adjuntos
+Cabecera: X-Api-Key: <la misma clave del hilo>
+Campos:   id_hilo, id_mensaje, nombre, archivo (el archivo tal cual vino en el correo)
+```
 
-El envío total se mantiene bajo 5 MB: si un hilo trae adjuntos muy pesados, el proceso **quita el archivo
-de los más grandes** (conserva su texto) y los marca `adjunto_incluido: false`. El CRM debería ofrecer
-"ver/descargar" cuando `contenido_base64` viene, y solo el texto cuando no.
+Así el equipo abre o descarga el documento desde el CRM, no solo su texto. Es idempotente: subir el mismo
+archivo otra vez no lo duplica. Límite 20 MB por archivo; tipos aceptados: PDF, Word (.docx/.doc),
+Excel (.xlsx/.xls), PowerPoint (.pptx/.ppt), imágenes PNG/JPG, CSV y texto. Los archivos con macros
+(.xlsm, .docm…) se descartan: queda solo el texto. Si un archivo pesa de más o el CRM lo rechaza
+(413/415), el proceso lo omite y el hilo igual queda con su texto.
+
+La URL del endpoint de adjuntos se deriva de `REV_CORREO_URL` (la del hilo + `/adjuntos`); para apuntarla a
+otra dirección, `export REV_CORREO_ADJ_URL='…'`. La corrida imprime también `adjuntos subidos` y
+`adjuntos omitidos`.
