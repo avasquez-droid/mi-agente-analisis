@@ -26,7 +26,7 @@ from num2words import num2words
 from . import conocimiento as kb
 
 PLANTILLA_BASE = kb.RAIZ / "plantillas" / "contratos" / "base_census.docx"
-FUENTE, TAMANO = "Georgia", 10.5
+FUENTE, TAMANO = "Times New Roman", 11      # regla Census: todos los contratos en Times New Roman 11
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
@@ -279,7 +279,7 @@ _LITERAL = re.compile(r"^((?:[a-z]|\d{1,2}|[ivx]+)\)|\(\d+\))\s+")
 def escribir_docx(contrato: ContratoGenerado, cliente: dict, entidad: dict, salida: Path) -> Path:
     doc = docx.Document(str(PLANTILLA_BASE))
     fijar_fuente_base(doc, FUENTE, TAMANO)
-    # Título en la misma fuente del contrato (Georgia), negrita, centrado y un punto más grande
+    # Título en la misma fuente del contrato (Times New Roman), negrita y centrado
     _parrafo(doc, contrato.titulo, negrita=True, centrado=True, tamano=11)
     _parrafo(doc)
     _parrafo(doc, contrato.encabezado)
